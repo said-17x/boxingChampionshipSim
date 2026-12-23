@@ -1,317 +1,200 @@
-import javax.swing.*;
-import java.awt.*;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-import java.io.*;
-import java.net.Socket;
+import java.awt.BorderLayout;
+import java.awt.GridLayout;
+import java.io.IOException;
+import java.io.Serializable;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 
-public class GestaoBoxeSwing {
+public class GestaoBoxeSwing extends JFrame {
+    private static final long serialVersionUID = 1L;
+    private static final String MODALIDADE = "Boxe";
 
-    private static JTextArea chatArea;
-    private static PrintWriter out;
+    private final JTextArea chatArea = new JTextArea();
+    private final JTextField mensagemField = new JTextField();
+    private final JButton chatButton = new JButton("Ligar ao chat");
+    private transient Cliente.Chat chat;
+
+    /** Cria o registo a partir dos campos. Lança IllegalArgumentException se faltar ou estiver errado algum valor. */
+    interface Formulario {
+        Serializable ler();
+    }
+
+    public GestaoBoxeSwing() {
+        super("Sistema de Gestão de Campeonatos de Boxe");
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+        JTabbedPane abas = new JTabbedPane();
+        abas.addTab("Jogador", painelJogador());
+        abas.addTab("Clube", painelClube());
+        abas.addTab("Campeonato", painelCampeonato());
+        abas.addTab("Árbitro", painelArbitro());
+        abas.addTab("Chat", painelChat());
+        add(abas);
+        setSize(640, 480);
+        setLocationRelativeTo(null);
+    }
+
+    /* ---------- registos ---------- */
+
+    private JPanel painelJogador() {
+        JTextField nome = new JTextField(), idade = new JTextField(), anos = new JTextField();
+        JTextField nacionais = new JTextField(), internacionais = new JTextField(), vitorias = new JTextField();
+        JComboBox<String> categoria = new JComboBox<>(new String[] {"Senior", "Junior", "Infantil"});
+        return painel("Cadastrar Jogador", "Jogador cadastrado com sucesso!", () -> {
+            int jogosNacionais = numero(nacionais, "Número de Jogos Nacionais");
+            int jogosInternacionais = numero(internacionais, "Número de Jogos Internacionais");
+            int numeroVitorias = numero(vitorias, "Número de Vitórias");
+            if (numeroVitorias > jogosNacionais + jogosInternacionais) {
+                throw new IllegalArgumentException("O jogador não pode ter mais vitórias do que jogos.");
+            }
+            return new Jogador(texto(nome, "Nome do Jogador"), numero(idade, "Idade"), MODALIDADE, (String) categoria.getSelectedItem(),
+                    numero(anos, "Anos no Clube"), jogosNacionais, jogosInternacionais, numeroVitorias);
+        }, "Nome do Jogador:", nome, "Idade:", idade, "Categoria:", categoria, "Anos no Clube:", anos,
+                "Número de Jogos Nacionais:", nacionais, "Número de Jogos Internacionais:", internacionais, "Número de Vitórias:", vitorias);
+    }
+
+    private JPanel painelClube() {
+        JTextField nome = new JTextField(), local = new JTextField(), presidente = new JTextField(), treinador = new JTextField();
+        return painel("Cadastrar Clube", "Clube cadastrado com sucesso!",
+                () -> new Clube(texto(nome, "Nome do Clube"), texto(local, "Localização"), texto(presidente, "Nome do Presidente"), texto(treinador, "Nome do Treinador")),
+                "Nome do Clube:", nome, "Localização:", local, "Nome do Presidente:", presidente, "Nome do Treinador:", treinador);
+    }
+
+    private JPanel painelCampeonato() {
+        JTextField titulo = new JTextField(), local = new JTextField(), periodo = new JTextField(), equipas = new JTextField();
+        return painel("Cadastrar Campeonato", "Campeonato cadastrado com sucesso!",
+                () -> new Campeonato(texto(titulo, "Título do Campeonato"), MODALIDADE, texto(local, "Local"), texto(periodo, "Período"), numero(equipas, "Número de Equipas")),
+                "Título do Campeonato:", titulo, "Local:", local, "Período:", periodo, "Número de Equipas:", equipas);
+    }
+
+    private JPanel painelArbitro() {
+        JTextField nome = new JTextField(), idade = new JTextField(), experiencia = new JTextField();
+        return painel("Cadastrar Árbitro", "Árbitro cadastrado com sucesso!",
+                () -> new Arbitro(texto(nome, "Nome do Árbitro"), numero(idade, "Idade"), MODALIDADE, numero(experiencia, "Anos de Experiência")),
+                "Nome do Árbitro:", nome, "Idade:", idade, "Anos de Experiência:", experiencia);
+    }
+
+    private JPanel painel(String textoBotao, String sucesso, Formulario formulario, Object... etiquetasECampos) {
+        JPanel campos = new JPanel(new GridLayout(0, 2, 10, 10));
+        for (int i = 0; i < etiquetasECampos.length; i += 2) {
+            campos.add(new JLabel((String) etiquetasECampos[i]));
+            campos.add((JComponent) etiquetasECampos[i + 1]);
+        }
+        JButton botao = new JButton(textoBotao);
+        botao.addActionListener(e -> {
+            Serializable registo;
+            try {
+                registo = formulario.ler();
+            } catch (IllegalArgumentException ex) {
+                aviso(ex.getMessage());
+                return;
+            }
+            try {
+                if (!Cliente.registar(Protocolo.SERVIDOR, Protocolo.PORTA, registo)) {
+                    aviso("O servidor recebeu os dados mas não os conseguiu guardar.");
+                    return;
+                }
+                JOptionPane.showMessageDialog(this, sucesso, "Sucesso", JOptionPane.INFORMATION_MESSAGE);
+                for (int i = 1; i < etiquetasECampos.length; i += 2) {
+                    if (etiquetasECampos[i] instanceof JTextField campo) campo.setText("");
+                }
+            } catch (IOException ex) {
+                aviso("Não foi possível ligar ao servidor. Inicie-o primeiro e tente de novo.");
+            }
+        });
+        JPanel topo = new JPanel(new BorderLayout(10, 16));
+        topo.add(campos, BorderLayout.NORTH);
+        topo.add(botao, BorderLayout.SOUTH);
+        JPanel tudo = new JPanel(new BorderLayout());
+        tudo.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        tudo.add(topo, BorderLayout.NORTH);
+        return tudo;
+    }
+
+    private static String texto(JTextField campo, String nome) {
+        String t = campo.getText().trim();
+        if (t.isEmpty()) throw new IllegalArgumentException("Preencha o campo \"" + nome + "\".");
+        return t;
+    }
+
+    private static int numero(JTextField campo, String nome) {
+        String t = texto(campo, nome);
+        if (!t.matches("\\d{1,6}")) throw new IllegalArgumentException("O campo \"" + nome + "\" deve ser um número inteiro, sem sinal.");
+        return Integer.parseInt(t);
+    }
+
+    private void aviso(String mensagem) {
+        JOptionPane.showMessageDialog(this, mensagem, "Erro", JOptionPane.ERROR_MESSAGE);
+    }
+
+    /* ---------- chat ---------- */
+
+    private JPanel painelChat() {
+        chatArea.setEditable(false);
+        chatArea.setLineWrap(true);
+        chatButton.addActionListener(e -> botaoChat());
+        mensagemField.addActionListener(e -> botaoChat());
+        JPanel baixo = new JPanel(new BorderLayout(8, 8));
+        baixo.add(mensagemField, BorderLayout.CENTER);
+        baixo.add(chatButton, BorderLayout.EAST);
+        JPanel panel = new JPanel(new BorderLayout(8, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        panel.add(new JScrollPane(chatArea), BorderLayout.CENTER);
+        panel.add(baixo, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    /** O mesmo botão liga ao chat e, depois de ligado, envia a mensagem. */
+    private void botaoChat() {
+        if (chat == null) {
+            ligarChat(true);
+            return;
+        }
+        String mensagem = mensagemField.getText().trim();
+        if (mensagem.isEmpty()) return;
+        try {
+            chat.enviar(mensagem);
+            chatArea.append("Você: " + mensagem + "\n");
+            mensagemField.setText("");
+        } catch (IOException e) {
+            chatDesligado();
+        }
+    }
+
+    private void ligarChat(boolean avisar) {
+        try {
+            chat = new Cliente.Chat(Protocolo.SERVIDOR, Protocolo.PORTA,
+                    m -> SwingUtilities.invokeLater(() -> chatArea.append(m + "\n")),
+                    () -> SwingUtilities.invokeLater(this::chatDesligado));
+            chatArea.append("Ligado ao chat.\n");
+            chatButton.setText("Enviar");
+        } catch (IOException e) {
+            if (avisar) aviso("Não foi possível ligar ao servidor. Inicie-o primeiro e tente de novo.");
+        }
+    }
+
+    private void chatDesligado() {
+        if (chat == null) return;
+        chat = null;
+        chatArea.append("A ligação ao servidor terminou.\n");
+        chatButton.setText("Ligar ao chat");
+    }
 
     public static void main(String[] args) {
-        JFrame frame = new JFrame("Sistema de Gestão de Campeonatos de Boxe");
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(600, 500);
-
-        // Cria o JTabbedPane para as abas de cadastros
-        JTabbedPane tabbedPane = new JTabbedPane();
-        tabbedPane.addTab("Cadastrar Jogador", criarPainelJogador());
-        tabbedPane.addTab("Cadastrar Clube", criarPainelClube());
-        tabbedPane.addTab("Cadastrar Campeonato", criarPainelCampeonato());
-        tabbedPane.addTab("Cadastrar Árbitro", criarPainelArbitro());
-
-        // Painel de Chat
-        JPanel chatPanel = criarPainelChat();
-        tabbedPane.addTab("Chat", chatPanel);
-
-        frame.add(tabbedPane);
-        frame.setVisible(true);
-
-        // Conecta ao servidor para troca de mensagens
-        conectarServidor();
-    }
-
-    // Método para criar o painel de chat
-    public static JPanel criarPainelChat() {
-        JPanel panel = new JPanel(new BorderLayout());
-
-        chatArea = new JTextArea(10, 30);
-        chatArea.setEditable(false);
-        JScrollPane chatScroll = new JScrollPane(chatArea);
-
-        JTextField messageField = new JTextField();
-        JButton sendButton = new JButton("Enviar");
-
-        panel.add(chatScroll, BorderLayout.CENTER);
-        panel.add(messageField, BorderLayout.SOUTH);
-        panel.add(sendButton, BorderLayout.EAST);
-
-        // Ação do botão enviar
-        sendButton.addActionListener((ActionEvent e) -> {
-            String message = messageField.getText();
-            if (!message.isEmpty()) {
-                out.println(message);  // Envia mensagem ao servidor
-                chatArea.append("Você: " + message + "\n");
-                messageField.setText("");  // Limpa o campo
-            }
+        SwingUtilities.invokeLater(() -> {
+            GestaoBoxeSwing janela = new GestaoBoxeSwing();
+            janela.setVisible(true);
+            janela.ligarChat(false);
         });
-
-        return panel;
-    }
-
-    // Método para conectar ao servidor de chat
-    private static void conectarServidor() {
-        try {
-            Socket socket = new Socket("localhost", 1234);
-            out = new PrintWriter(socket.getOutputStream(), true);
-            BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-
-            // Thread para escutar mensagens do servidor
-            new Thread(() -> {
-                try {
-                    String msg;
-                    while ((msg = in.readLine()) != null) {
-                        chatArea.append("Servidor: " + msg + "\n");
-                    }
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
-            }).start();
-
-        } catch (IOException e) {
-            JOptionPane.showMessageDialog(null, "Erro ao conectar ao servidor", "Erro", JOptionPane.ERROR_MESSAGE);
-            e.printStackTrace();
-        }
-    }
-
-    // Método para criar o painel de cadastro de jogador
-    public static JPanel criarPainelJogador() {
-        JPanel panel = new JPanel(new GridLayout(8, 2, 10, 10));
-
-        JLabel nameLabel = new JLabel("Nome do Jogador:");
-        JTextField nameField = new JTextField();
-        JLabel ageLabel = new JLabel("Idade:");
-        JTextField ageField = new JTextField();
-        JLabel categoryLabel = new JLabel("Categoria (Senior/Junior/Infantil):");
-        JTextField categoryField = new JTextField();
-        JLabel yearsLabel = new JLabel("Anos no Clube:");
-        JTextField yearsField = new JTextField();
-        JLabel nationalGamesLabel = new JLabel("Número de Jogos Nacionais:");
-        JTextField nationalGamesField = new JTextField();
-        JLabel internationalGamesLabel = new JLabel("Número de Jogos Internacionais:");
-        JTextField internationalGamesField = new JTextField();
-        JLabel winsLabel = new JLabel("Número de Vitórias:");
-        JTextField winsField = new JTextField();
-        JButton submitButton = new JButton("Cadastrar Jogador");
-
-        submitButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                // Envia os dados de Jogador para o servidor
-                enviarDadosJogador(nameField.getText(), ageField.getText(), categoryField.getText(),
-                        yearsField.getText(), nationalGamesField.getText(), internationalGamesField.getText(), winsField.getText());
-            }
-        });
-
-        // Adiciona componentes ao painel
-        panel.add(nameLabel);
-        panel.add(nameField);
-        panel.add(ageLabel);
-        panel.add(ageField);
-        panel.add(categoryLabel);
-        panel.add(categoryField);
-        panel.add(yearsLabel);
-        panel.add(yearsField);
-        panel.add(nationalGamesLabel);
-        panel.add(nationalGamesField);
-        panel.add(internationalGamesLabel);
-        panel.add(internationalGamesField);
-        panel.add(winsLabel);
-        panel.add(winsField);
-        panel.add(submitButton);
-
-        return panel;
-    }
-
-    // Método para criar o painel de cadastro de clube
-    public static JPanel criarPainelClube() {
-        JPanel panel = new JPanel(new GridLayout(5, 2, 10, 10));
-
-        JLabel nameLabel = new JLabel("Nome do Clube:");
-        JTextField nameField = new JTextField();
-        JLabel locationLabel = new JLabel("Localização:");
-        JTextField locationField = new JTextField();
-        JLabel presidentLabel = new JLabel("Nome do Presidente:");
-        JTextField presidentField = new JTextField();
-        JLabel coachLabel = new JLabel("Nome do Treinador:");
-        JTextField coachField = new JTextField();
-        JButton submitButton = new JButton("Cadastrar Clube");
-
-        submitButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                // Envia os dados de Clube para o servidor
-                enviarDadosClube(nameField.getText(), locationField.getText(), presidentField.getText(), coachField.getText());
-            }
-        });
-
-        // Adiciona componentes ao painel
-        panel.add(nameLabel);
-        panel.add(nameField);
-        panel.add(locationLabel);
-        panel.add(locationField);
-        panel.add(presidentLabel);
-        panel.add(presidentField);
-        panel.add(coachLabel);
-        panel.add(coachField);
-        panel.add(submitButton);
-
-        return panel;
-    }
-
-    // Método para criar o painel de cadastro de campeonato
-    public static JPanel criarPainelCampeonato() {
-        JPanel panel = new JPanel(new GridLayout(5, 2, 10, 10));
-
-        JLabel titleLabel = new JLabel("Título do Campeonato:");
-        JTextField titleField = new JTextField();
-        JLabel locationLabel = new JLabel("Local:");
-        JTextField locationField = new JTextField();
-        JLabel periodLabel = new JLabel("Período:");
-        JTextField periodField = new JTextField();
-        JLabel teamsLabel = new JLabel("Número de Equipas:");
-        JTextField teamsField = new JTextField();
-        JButton submitButton = new JButton("Cadastrar Campeonato");
-
-        submitButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                // Envia os dados de Campeonato para o servidor
-                enviarDadosCampeonato(titleField.getText(), locationField.getText(), periodField.getText(), teamsField.getText());
-            }
-        });
-
-        // Adiciona componentes ao painel
-        panel.add(titleLabel);
-        panel.add(titleField);
-        panel.add(locationLabel);
-        panel.add(locationField);
-        panel.add(periodLabel);
-        panel.add(periodField);
-        panel.add(teamsLabel);
-        panel.add(teamsField);
-        panel.add(submitButton);
-
-        return panel;
-    }
-
-    // Método para criar o painel de cadastro de árbitro
-    public static JPanel criarPainelArbitro() {
-        JPanel panel = new JPanel(new GridLayout(5, 2, 10, 10));
-
-        JLabel nameLabel = new JLabel("Nome do Árbitro:");
-        JTextField nameField = new JTextField();
-        JLabel ageLabel = new JLabel("Idade:");
-        JTextField ageField = new JTextField();
-        JLabel experienceLabel = new JLabel("Anos de Experiência:");
-        JTextField experienceField = new JTextField();
-        JButton submitButton = new JButton("Cadastrar Árbitro");
-
-        submitButton.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                // Envia os dados de Árbitro para o servidor
-                enviarDadosArbitro(nameField.getText(), ageField.getText(), experienceField.getText());
-            }
-        });
-
-        // Adiciona componentes ao painel
-        panel.add(nameLabel);
-        panel.add(nameField);
-        panel.add(ageLabel);
-        panel.add(ageField);
-        panel.add(experienceLabel);
-        panel.add(experienceField);
-        panel.add(submitButton);
-
-        return panel;
-    }
-
-   // Método para enviar dados de Jogador ao servidor
-    public static void enviarDadosJogador(String nome, String idade, String categoria, String anosNoClube,
-                                          String jogosNacionais, String jogosInternacionais, String vitorias) {
-        try {
-            Socket socket = new Socket("localhost", 1234); // Ajuste o IP se necessário
-            ObjectOutputStream oos = new ObjectOutputStream(socket.getOutputStream());
-
-            Jogador jogador = new Jogador(nome, Integer.parseInt(idade), "Boxe", categoria,
-                    Integer.parseInt(anosNoClube), Integer.parseInt(jogosNacionais),
-                    Integer.parseInt(jogosInternacionais), Integer.parseInt(vitorias));
-
-            oos.writeObject(jogador);
-            oos.close();
-            socket.close();
-
-            JOptionPane.showMessageDialog(null, "Jogador cadastrado com sucesso!", "Sucesso", JOptionPane.INFORMATION_MESSAGE);
-        } catch (Exception ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(null, "Erro ao conectar ao servidor.", "Erro", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    // Método para enviar dados de Clube ao servidor
-    public static void enviarDadosClube(String nome, String localizacao, String presidente, String treinador) {
-        try {
-            Socket socket = new Socket("localhost", 1234);
-            ObjectOutputStream oos = new ObjectOutputStream(socket.getOutputStream());
-
-            Clube clube = new Clube(nome, localizacao, presidente, treinador);
-            oos.writeObject(clube);
-            oos.close();
-            socket.close();
-
-            JOptionPane.showMessageDialog(null, "Clube cadastrado com sucesso!", "Sucesso", JOptionPane.INFORMATION_MESSAGE);
-        } catch (Exception ex) {
-            ex.printStackTrace();
-			JOptionPane.showMessageDialog(null, "Erro ao conectar ao servidor.", "Erro", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    // Método para enviar dados de Campeonato ao servidor
-    public static void enviarDadosCampeonato(String titulo, String local, String periodo, String numeroEquipas) {
-        try {
-            Socket socket = new Socket("localhost", 1234);
-            ObjectOutputStream oos = new ObjectOutputStream(socket.getOutputStream());
-
-            Campeonato campeonato = new Campeonato(titulo, "Boxe", local, periodo, Integer.parseInt(numeroEquipas));
-            oos.writeObject(campeonato);
-            oos.close();
-            socket.close();
-
-            JOptionPane.showMessageDialog(null, "Campeonato cadastrado com sucesso!", "Sucesso", JOptionPane.INFORMATION_MESSAGE);
-        } catch (Exception ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(null, "Erro ao conectar ao servidor.", "Erro", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    // Método para enviar dados de Árbitro ao servidor
-    public static void enviarDadosArbitro(String nome, String idade, String anosExperiencia) {
-        try {
-            Socket socket = new Socket("localhost", 1234);
-            ObjectOutputStream oos = new ObjectOutputStream(socket.getOutputStream());
-
-            Arbitro arbitro = new Arbitro(nome, Integer.parseInt(idade), "Boxe", Integer.parseInt(anosExperiencia));
-            oos.writeObject(arbitro);
-            oos.close();
-            socket.close();
-
-            JOptionPane.showMessageDialog(null, "Árbitro cadastrado com sucesso!", "Sucesso", JOptionPane.INFORMATION_MESSAGE);
-        } catch (Exception ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(null, "Erro ao conectar ao servidor.", "Erro", JOptionPane.ERROR_MESSAGE);
-        }
     }
 }

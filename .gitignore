@@ -1,0 +1,7 @@
+bin/
+
+# criados pelo servidor
+jogadores.txt
+clubes.txt
+campeonatos.txt
+arbitros.txt

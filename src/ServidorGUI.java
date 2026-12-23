@@ -1,231 +1,122 @@
-import javax.swing.*;
-import java.awt.*;
-import java.io.*;
-import java.net.*;
-import java.util.ArrayList;
-import java.util.List;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 
 public class ServidorGUI extends JFrame {
+    private static final long serialVersionUID = 1L;
 
-    private JTextArea logArea; // Área de log para eventos do servidor
-    private JTextArea chatArea; // Área de chat para visualizar mensagens
-    private JTextField mensagemField; // Campo de texto para digitar mensagens do servidor
-    private JButton sendMessageButton; // Botão para enviar mensagens do servidor
-    private JButton startButton, stopButton, viewJogadoresButton, viewClubesButton, viewCampeonatosButton, viewArbitrosButton;
-    private ServerSocket serverSocket;
-    private boolean servidorRodando = false;
-    private List<Socket> clientesConectados; // Lista para manter os sockets dos clientes
+    private final JTextArea logArea = area("Registo do servidor");
+    private final JTextArea chatArea = area("Chat");
+    private final JTextField mensagemField = new JTextField();
+    private final JButton startButton = new JButton("Iniciar Servidor");
+    private final JButton stopButton = new JButton("Parar Servidor");
+    private final JButton sendButton = new JButton("Enviar Mensagem");
+    private final transient Servidor servidor;
 
     public ServidorGUI() {
-        clientesConectados = new ArrayList<>(); // Inicializa a lista de clientes
-        setTitle("Servidor de Gestão de Boxe");
-        setSize(600, 500);
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setLayout(new BorderLayout());
+        super("Servidor de Gestão de Boxe");
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+        servidor = new Servidor(Path.of(""), m -> escrever(logArea, m), m -> escrever(chatArea, m));
 
-        // Painel de log
-        logArea = new JTextArea();
-        logArea.setEditable(false);
-        JScrollPane logScrollPane = new JScrollPane(logArea);
-        add(logScrollPane, BorderLayout.CENTER);
+        JPanel botoes = new JPanel();
+        botoes.add(startButton);
+        botoes.add(stopButton);
+        botoes.add(verBotao("Ver Jogadores", "jogadores.txt", "Jogadores"));
+        botoes.add(verBotao("Ver Clubes", "clubes.txt", "Clubes"));
+        botoes.add(verBotao("Ver Campeonatos", "campeonatos.txt", "Campeonatos"));
+        botoes.add(verBotao("Ver Árbitros", "arbitros.txt", "Árbitros"));
 
-        // Painel de chat
-        chatArea = new JTextArea();
-        chatArea.setEditable(false);
-        JScrollPane chatScrollPane = new JScrollPane(chatArea);
-        add(chatScrollPane, BorderLayout.EAST);
-        chatScrollPane.setPreferredSize(new Dimension(200, 0)); // Definir largura do chat
+        JPanel enviar = new JPanel(new BorderLayout(8, 8));
+        enviar.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        enviar.add(mensagemField, BorderLayout.CENTER);
+        enviar.add(sendButton, BorderLayout.EAST);
 
-        // Painel para enviar mensagens do servidor
-        JPanel sendPanel = new JPanel();
-        mensagemField = new JTextField(15); // Campo de texto para digitar mensagens
-        sendMessageButton = new JButton("Enviar Mensagem");
-        sendPanel.add(mensagemField);
-        sendPanel.add(sendMessageButton);
-        add(sendPanel, BorderLayout.SOUTH);
-
-        // Painel de botões
-        JPanel buttonPanel = new JPanel();
-        startButton = new JButton("Iniciar Servidor");
-        stopButton = new JButton("Parar Servidor");
-        stopButton.setEnabled(false);
-        viewJogadoresButton = new JButton("Ver Jogadores");
-        viewClubesButton = new JButton("Ver Clubes");
-        viewCampeonatosButton = new JButton("Ver Campeonatos");
-        viewArbitrosButton = new JButton("Ver Árbitros");
-
-        buttonPanel.add(startButton);
-        buttonPanel.add(stopButton);
-        buttonPanel.add(viewJogadoresButton);
-        buttonPanel.add(viewClubesButton);
-        buttonPanel.add(viewCampeonatosButton);
-        buttonPanel.add(viewArbitrosButton);
-        add(buttonPanel, BorderLayout.NORTH);
+        JScrollPane chatScroll = new JScrollPane(chatArea);
+        chatScroll.setPreferredSize(new Dimension(280, 0));
+        add(botoes, BorderLayout.NORTH);
+        add(new JScrollPane(logArea), BorderLayout.CENTER);
+        add(chatScroll, BorderLayout.EAST);
+        add(enviar, BorderLayout.SOUTH);
 
         startButton.addActionListener(e -> iniciarServidor());
-        stopButton.addActionListener(e -> pararServidor());
-        viewJogadoresButton.addActionListener(e -> visualizarDados("jogadores.txt", "Jogadores"));
-        viewClubesButton.addActionListener(e -> visualizarDados("clubes.txt", "Clubes"));
-        viewCampeonatosButton.addActionListener(e -> visualizarDados("campeonatos.txt", "Campeonatos"));
-        viewArbitrosButton.addActionListener(e -> visualizarDados("arbitros.txt", "Árbitros"));
+        stopButton.addActionListener(e -> {
+            servidor.parar();
+            ligado(false);
+        });
+        sendButton.addActionListener(e -> enviarMensagem());
+        mensagemField.addActionListener(e -> enviarMensagem());
 
-        sendMessageButton.addActionListener(e -> enviarMensagemServidor()); // Envia mensagem do servidor
-
+        ligado(false);
+        setSize(900, 500);
+        setLocationRelativeTo(null);
         setVisible(true);
     }
 
     private void iniciarServidor() {
-        startButton.setEnabled(false);
-        stopButton.setEnabled(true);
-        servidorRodando = true;
-
-        new Thread(() -> {
-            try {
-                serverSocket = new ServerSocket(1234);
-                log("Servidor iniciado na porta 1234...");
-
-                while (servidorRodando) {
-                    Socket socket = serverSocket.accept(); // Aceita a conexão do cliente
-                    log("Cliente conectado: " + socket.getInetAddress());
-                    clientesConectados.add(socket); // Adiciona o socket à lista de clientes
-
-                    new Thread(() -> tratarCliente(socket)).start(); // Tratar cliente em nova thread
-                }
-            } catch (IOException e) {
-                log("Erro no servidor: " + e.getMessage());
-            }
-        }).start();
-    }
-
-    // Método para tratar as mensagens de um cliente
-    private void tratarCliente(Socket socket) {
         try {
-            ObjectInputStream ois = new ObjectInputStream(socket.getInputStream());
-            PrintWriter out = new PrintWriter(socket.getOutputStream(), true);
-            BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-            String ipCliente = socket.getInetAddress().getHostAddress(); // Obtém o endereço IP do cliente
-
-            while (true) {
-                try {
-                    // Primeiro, tentamos receber um objeto
-                    Object objetoRecebido = ois.readObject();
-
-                    // Se for um objeto, processa-o
-                    if (objetoRecebido instanceof Jogador) {
-                        Jogador jogador = (Jogador) objetoRecebido;
-                        log("Jogador recebido: " + jogador);
-                        salvarDados("jogadores.txt", jogador.toString());
-                    } else if (objetoRecebido instanceof Clube) {
-                        Clube clube = (Clube) objetoRecebido;
-                        log("Clube recebido: " + clube);
-                        salvarDados("clubes.txt", clube.toString());
-                    } else if (objetoRecebido instanceof Campeonato) {
-                        Campeonato campeonato = (Campeonato) objetoRecebido;
-                        log("Campeonato recebido: " + campeonato);
-                        salvarDados("campeonatos.txt", campeonato.toString());
-                    } else if (objetoRecebido instanceof Arbitro) {
-                        Arbitro arbitro = (Arbitro) objetoRecebido;
-                        log("Árbitro recebido: " + arbitro);
-                        salvarDados("arbitros.txt", arbitro.toString());
-                    }
-                } catch (EOFException e) {
-                    // Fim do stream
-                    break;
-                } catch (ClassNotFoundException e) {
-                    log("Erro ao processar objeto: " + e.getMessage());
-                }
-
-                // Agora, tentamos ler uma mensagem do chat
-                String mensagem = reader.readLine();
-                if (mensagem != null) {
-                    chatArea.append(ipCliente + ": " + mensagem + "\n"); // Adiciona a mensagem ao chat com o IP
-                    enviarMensagemParaTodosOsClientes(ipCliente + ": " + mensagem, socket); // Envia a mensagem para todos os clientes, exceto para o remetente
-                }
-            }
+            servidor.iniciar(Protocolo.PORTA);
+            ligado(true);
         } catch (IOException e) {
-            log("Erro ao receber dados: " + e.getMessage());
-        } finally {
-            try {
-                clientesConectados.remove(socket); // Remove o socket da lista ao fechar
-                socket.close();
-            } catch (IOException e) {
-                log("Erro ao fechar a conexão: " + e.getMessage());
-            }
+            escrever(logArea, "Não foi possível abrir a porta " + Protocolo.PORTA + ": " + e.getMessage());
         }
     }
 
-    // Método para enviar mensagem para todos os clientes, exceto para o remetente
-    private void enviarMensagemParaTodosOsClientes(String mensagem, Socket remetente) {
-        for (Socket cliente : clientesConectados) {
-            if (!cliente.equals(remetente)) { // Verifica se não é o remetente
-                try {
-                    PrintWriter out = new PrintWriter(cliente.getOutputStream(), true);
-                    out.println(mensagem); // Envia mensagem para o cliente
-                } catch (IOException e) {
-                    log("Erro ao enviar mensagem para o cliente: " + e.getMessage());
-                }
-            }
-        }
+    private void ligado(boolean sim) {
+        startButton.setEnabled(!sim);
+        stopButton.setEnabled(sim);
+        sendButton.setEnabled(sim);
+        mensagemField.setEnabled(sim);
     }
 
-    // Método para enviar mensagem do servidor
-    private void enviarMensagemServidor() {
+    private void enviarMensagem() {
         String mensagem = mensagemField.getText().trim();
-        if (!mensagem.isEmpty()) {
-            chatArea.append("Servidor: " + mensagem + "\n"); // Adiciona a mensagem do servidor ao chat
-            enviarMensagemParaTodosOsClientes("Servidor: " + mensagem, null); // Envia para todos os clientes
-            mensagemField.setText(""); // Limpa o campo de texto
-        }
+        if (mensagem.isEmpty()) return;
+        escrever(chatArea, "Servidor: " + mensagem);
+        servidor.enviarDoServidor(mensagem);
+        mensagemField.setText("");
     }
 
-    private void pararServidor() {
-        try {
-            servidorRodando = false;
-            for (Socket cliente : clientesConectados) {
-                cliente.close(); // Fecha todas as conexões com os clientes
+    private JButton verBotao(String texto, String ficheiro, String tipo) {
+        JButton b = new JButton(texto);
+        b.addActionListener(e -> {
+            try {
+                Path caminho = Path.of(ficheiro);
+                String dados = Files.exists(caminho) ? Files.readString(caminho) : "Ainda não há registos.";
+                JTextArea texto2 = new JTextArea(dados, 15, 60);
+                texto2.setEditable(false);
+                JOptionPane.showMessageDialog(this, new JScrollPane(texto2), "Dados de " + tipo, JOptionPane.INFORMATION_MESSAGE);
+            } catch (IOException ex) {
+                JOptionPane.showMessageDialog(this, "Erro ao carregar os dados de " + tipo + ": " + ex.getMessage(), "Erro", JOptionPane.ERROR_MESSAGE);
             }
-            if (serverSocket != null && !serverSocket.isClosed()) {
-                serverSocket.close();
-            }
-            log("Servidor parado.");
-            startButton.setEnabled(true);
-            stopButton.setEnabled(false);
-        } catch (IOException e) {
-            log("Erro ao parar o servidor: " + e.getMessage());
-        }
+        });
+        return b;
     }
 
-    private void visualizarDados(String nomeArquivo, String tipoDado) {
-        try (BufferedReader br = new BufferedReader(new FileReader(nomeArquivo))) {
-            StringBuilder sb = new StringBuilder();
-            String linha;
-            while ((linha = br.readLine()) != null) {
-                sb.append(linha).append("\n");
-            }
-            JTextArea textArea = new JTextArea(sb.toString());
-            JScrollPane scrollPane = new JScrollPane(textArea);
-            textArea.setEditable(false);
-            JOptionPane.showMessageDialog(null, scrollPane, "Dados de " + tipoDado, JOptionPane.INFORMATION_MESSAGE);
-        } catch (IOException e) {
-            log("Erro ao visualizar dados: " + e.getMessage());
-            JOptionPane.showMessageDialog(null, "Erro ao carregar os dados de " + tipoDado, "Erro", JOptionPane.ERROR_MESSAGE);
-        }
+    private static JTextArea area(String titulo) {
+        JTextArea a = new JTextArea();
+        a.setEditable(false);
+        a.setLineWrap(true);
+        a.setBorder(BorderFactory.createTitledBorder(titulo));
+        return a;
     }
 
-    private void salvarDados(String nomeArquivo, String dados) {
-        try (FileWriter fw = new FileWriter(nomeArquivo, true);
-             BufferedWriter bw = new BufferedWriter(fw)) {
-            bw.write(dados);
-            bw.newLine();
-            log("Dados salvos em " + nomeArquivo);
-        } catch (IOException e) {
-            log("Erro ao salvar dados: " + e.getMessage());
-        }
-    }
-
-    private void log(String message) {
-        logArea.append(message + "\n");
-        logArea.setCaretPosition(logArea.getDocument().getLength());
+    /** O servidor chama isto de outras threads, e o Swing só pode ser alterado na dele. */
+    private static void escrever(JTextArea area, String linha) {
+        SwingUtilities.invokeLater(() -> {
+            area.append(linha + "\n");
+            area.setCaretPosition(area.getDocument().getLength());
+        });
     }
 
     public static void main(String[] args) {
